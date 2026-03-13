@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Tier {
+  BASIC
+  PRO
+  ENTERPRISE
+}
+
+enum BanType {
+  KICK
+  TEMPBAN
+  PERMBAN
+  HWBAN
+}
+
+enum DetectionSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ServerStatus {
+  ACTIVE
+  SUSPENDED
+  OFFLINE
+}
+
+model Owner {
+  id               String    @id @default(uuid())
+  email            String    @unique
+  passwordHash     String
+  name             String
+  stripeCustomerId String?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  servers      Server[]
+  subscription Subscription?
+  apiKeys      ApiKey[]
+  auditLogs    AuditLog[]
+}
+
+model Server {
+  id            String       @id @default(uuid())
+  ownerId       String
+  licenseKey    String       @unique
+  licenseSecret String
+  name          String
+  ip            String?
+  port          Int?
+  status        ServerStatus @default(ACTIVE)
+  lastSeenAt    DateTime?
+  playerCount   Int          @default(0)
+  createdAt     DateTime     @default(now())
+
+  owner      Owner       @relation(fields: [ownerId], references: [id])
+  players    Player[]
+  detections Detection[]
+  bans       Ban[]
+  webhooks   WebhookConfig[]
+}
+
+model Player {
+  id         String   @id @default(uuid())
+  serverId   String
+  steamId    String
+  license    String
+  hardwareId String?
+  name       String
+  ip         String?
+  firstSeen  DateTime @default(now())
+  lastSeen   DateTime @default(now())
+
+  server     Server      @relation(fields: [serverId], references: [id])
+  detections Detection[]
+  bans       Ban[]
+
+  @@unique([serverId, steamId])
+  @@index([hardwareId])
+}
+
+model Detection {
+  id          String            @id @default(uuid())
+  serverId    String
+  playerId    String
+  type        String
+  severity    DetectionSeverity @default(MEDIUM)
+  description String?
+  rawData     Json?
+  resolvedAt  DateTime?
+  createdAt   DateTime          @default(now())
+
+  server     Server       @relation(fields: [serverId], references: [id])
+  player     Player       @relation(fields: [playerId], references: [id])
+  screenshots Screenshot[]
+
+  @@index([serverId, createdAt(sort: Desc)])
+  @@index([playerId])
+}
+
+model Ban {
+  id         String   @id @default(uuid())
+  serverId   String?
+  playerId   String
+  hardwareId String?
+  reason     String
+  type       BanType
+  expiresAt  DateTime?
+  isGlobal   Boolean  @default(false)
+  bannedBy   String
+  createdAt  DateTime @default(now())
+
+  server Server? @relation(fields: [serverId], references: [id])
+  player Player  @relation(fields: [playerId], references: [id])
+
+  @@index([hardwareId])
+  @@index([isGlobal])
+}
+
+model Screenshot {
+  id          String   @id @default(uuid())
+  detectionId String
+  s3Key       String
+  url         String
+  sizeBytes   Int?
+  takenAt     DateTime @default(now())
+
+  detection Detection @relation(fields: [detectionId], references: [id])
+}
+
+model WebhookConfig {
+  id       String   @id @default(uuid())
+  serverId String
+  url      String
+  events   Json     @default("[\"detection:new\",\"ban:created\"]")
+  active   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id])
+}
+
+model Subscription {
+  id             String   @id @default(uuid())
+  ownerId        String   @unique
+  stripeSubId    String?
+  tier           Tier     @default(BASIC)
+  status         String   @default("active")
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  createdAt      DateTime @default(now())
+
+  owner Owner @relation(fields: [ownerId], references: [id])
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  ownerId   String
+  keyHash   String   @unique
+  name      String
+  scopes    Json     @default("[\"read\"]")
+  lastUsed  DateTime?
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+
+  owner Owner @relation(fields: [ownerId], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  ownerId   String?
+  serverId  String?
+  action    String
+  actor     String
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  owner Owner? @relation(fields: [ownerId], references: [id])
+}
+
+model GlobalBan {
+  id         String   @id @default(uuid())
+  hardwareId String?
+  steamId    String?
+  reason     String
+  severity   DetectionSeverity
+  reportedBy String
+  confirmed  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([hardwareId])
+  @@index([steamId])
+}
